@@ -19,3 +19,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+This project calls only public, unauthenticated endpoints of third-party
+platforms (NetEase Cloud Music, QQ Music, Bilibili, YouTube). It does not
+contain, and is not designed to contain, any DRM circumvention code, any
+decryption routine, or any third-party credentials. See README.md for the
+full usage boundary and disclaimer.

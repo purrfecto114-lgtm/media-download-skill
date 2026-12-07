@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+
+# 交付产物与运行时中间文件，不进版本库
+*.part
+*.mp3
+*.mp4
+*.flac
+*.m4a
+*.wav
+*.zip
+*.zip.part*
+合并-*.bat
+合并-*.sh
+*.info.json
+
+# 编辑器与系统
+.DS_Store
+.idea/
+.vscode/
+*.swp
