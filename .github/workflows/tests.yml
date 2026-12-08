@@ -13,7 +13,15 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        python: ["3.8", "3.11", "3.12"]
+        python: ["3.11", "3.12"]
+        include:
+          # Python 3.8 is no longer published for the current ubuntu image:
+          # setup-python fails with "The version '3.8' with architecture
+          # 'x64' was not found for Ubuntu 26.04". The skill still supports
+          # 3.8, so the oldest supported version runs on 22.04 instead of
+          # being dropped from the matrix.
+          - os: ubuntu-22.04
+            python: "3.8"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
