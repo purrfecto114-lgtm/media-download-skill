@@ -1,107 +1,171 @@
 # media-download
 
-> 面向 AI Agent 的多源音频/视频下载 skill：先探测、再选源、最后下载并逐条校验。
-> 支持 Windows / macOS / Linux，脚本纯 Python 3 标准库实现（无需 pip 依赖）。
+> A multi-source audio/video download skill for AI agents: **probe first, then
+> pick a source, then download, then verify every file.**
+> Windows / macOS / Linux, Python 3.8+ standard library only (no pip dependencies).
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![tests](https://github.com/purrfecto114-lgtm/media-download-skill/actions/workflows/tests.yml/badge.svg)](https://github.com/purrfecto114-lgtm/media-download-skill/actions/workflows/tests.yml)
 
-## 这个 skill 解决什么问题
+[中文文档](README.zh-CN.md)
 
-让 Agent 在**多个音源之间自动选路**，而不是只会调一个下载接口：
+## What this skill solves
 
-- **先探测**：网易云 / QQ 音乐 / B 站 / YouTube 同时给候选，只下载字节为 0 的那一层
-- **再选源**：按「artist 对得上 + 时长与官方差 ≤2s + 非伴奏/翻唱/降调」三道核对挑第一个匹配
-- **最后下载**：Range 断点续传（连接中途断开是常态，不是意外）
-- **逐条校验**：`ffprobe` 验时长、声道、体积；报**源码率**，不报转码后的码率
+Instead of calling one download endpoint and hoping for the best, the agent
+**routes between several sources** and keeps its own claims honest:
 
-## 快速开始
+- **Probe first** — NetEase / QQ Music / Bilibili / YouTube are queried for
+  candidates without downloading a single byte of audio.
+- **Pick a source** — a candidate must pass three checks: the artist matches,
+  the duration is within 2s of the official length, and the title is not an
+  instrumental / cover / key-change / live take.
+- **Download with resume** — HTTP Range continuation, because a dropped
+  connection mid-transfer is normal, not an exception.
+- **Verify every file** — `ffprobe` checks duration, channels and size; the
+  reported bitrate is the **source** bitrate, never the transcoded one.
+
+## Install
+
+Copy the skill directory into your agent runtime's skills folder:
 
 ```bash
-# 1. 环境识别（每次会话最先跑，10~15s）
+# Claude Code / MCode / Cursor / Codex and similar runtimes
+git clone https://github.com/purrfecto114-lgtm/media-download-skill.git \
+    ~/.claude/skills/media-download
+```
+
+The skill root is the directory that contains `SKILL.md`. Every script resolves
+its own paths from there, so the checkout can live anywhere.
+
+## Quick start
+
+```bash
+# 1. Identify the runtime (run once per session, ~10-15s)
 python3 scripts/env_check.py --outdir ~/Downloads
 
-# 2. 跨源探测（不下载任何字节）
+# 2. Probe across sources (downloads nothing)
 python3 scripts/probe.py --query "Post Malone Psycho" --max 5
 
-# 3. 下载第一个匹配候选
+# 3. Download the first candidate that passes the checks
 python3 scripts/netease.py --id <id> --label "Psycho" --outdir ~/Downloads
 ```
 
-完整流程见 [SKILL.md](SKILL.md)。
+The full flow lives in [SKILL.md](SKILL.md) — that is the document your agent
+reads.
 
-## 各平台实测能力
+## Platform capabilities
 
-**这张表是某一次环境的快照，不是常量。** 换网络、换时间、换机房都要重测。
+**This table is a snapshot of one environment, not a constant.** Re-measure
+after a network change, a new machine or a new datacentre.
 
-| 平台 | 能力 | 说明 |
+| Platform | Capability | Notes |
 |---|---|---|
-| **网易云** | 320k MP3 / FLAC | 优先走第三方解析器；解析器挂时自动降级到官方搜索 API + 官方直连（128k 完整曲目） |
-| **QQ 音乐** | 128k MP3 | 仅免费曲；热门曲多为 VIP（`result=104003`），该曲走不通时转下一源 |
-| **B 站** | 66k~322k MP3 | 必须走 DASH 独立音轨（`fnval=16`）；muxed mp4 只有 64k |
-| **YouTube** | 视音频轨 | 需代理 + 浏览器 cookies；大陆直连通常 TLS 被墙 |
+| **NetEase** | 320k MP3 / FLAC | Third-party resolver first; when it is down it falls back to the official search API + official direct link (128k, full track) |
+| **QQ Music** | 128k MP3 | Free tracks only; most popular tracks are VIP (`result=104003`) and are reported, not retried |
+| **Bilibili** | 66k~322k MP3 | Must use the standalone DASH audio track (`fnval=16`); a muxed mp4 carries only 64k |
+| **YouTube** | audio or video | Needs a proxy plus browser cookies; a direct connection from mainland China is usually blocked at the TLS handshake |
 
-## 特性
+## Features
 
-- **零 pip 依赖**：全部脚本只用 Python 3.8+ 标准库；`ffmpeg`/`ffprobe` 用于转码与校验
-- **跨平台**：不写死路径、不写死解释器名、不用 shell 专属语法（`ENV|pycmd` / `ENV|skilldir` / `ENV|outdir` 三行环境事实驱动）
-- **诚实报告**：源码率与转码码率分开报；下载完不等于交付成功（通道体积上限因环境而异，需现场测）
-- **不并发**：同一音源的请求一个一个来（实测并发会让上游解析器更快 503）
-- **网络判定分层**：TLS 握手成功 != 可用，HTTP 4xx/5xx != 被墙 —— env_check.py /
-  netcheck.py 分四层给出结论，而不是笼统的「能连上」
-- **分卷自带零配置合并器**：合并-X.zip.py 放在分卷旁边直接跑，自己找分卷、
-  按数字排序、校验字节数与 MD5、默认拒绝覆盖
-- **版本标记会认**：默认排除 `DJ`/`live`/`翻唱`/`伴奏`/`remix` 等非原版候选，
-  但**用户点名了某个版本时该版本优先**（"九万字 DJ" → 选 DJ 版，不是原版）
+- **No pip dependencies** — every script is Python 3.8+ standard library only.
+  `ffmpeg` / `ffprobe` are needed for transcoding and verification.
+- **Cross-platform** — no hardcoded paths, no hardcoded interpreter name, no
+  shell-specific syntax. Three environment facts (`ENV|pycmd`, `ENV|skilldir`,
+  `ENV|outdir`) drive everything.
+- **Layered network verdicts** — a successful TLS handshake does not mean
+  "reachable", and an HTTP 403 does not mean "blocked". `env_check.py` and
+  `netcheck.py` separate DNS / TCP / TLS / HTTP and tell you which layer
+  failed.
+- **Honest reporting** — source bitrate and transcoded bitrate are reported
+  separately; "downloaded" is not the same as "delivered", because the
+  delivery size limit is environment-specific and must be measured on the spot.
+- **No concurrency against one source** — requests to the same upstream are
+  issued one at a time (measured: concurrent calls make the resolver fail
+  with 503 much sooner).
+- **Version markers are understood** — instrumental / live / cover / DJ /
+  remix candidates are excluded by default, but a version the user explicitly
+  asks for wins ("九万字 DJ" selects the DJ recording, not the studio one).
+- **VIP tracks are refused, not bypassed** — when a track is restricted for
+  anonymous clients, the skill reports that instead of downloading a 30-second
+  preview and calling it a success.
+- **Zero-configuration joiner for split archives** — `合并-X.zip.py` sits next
+  to the parts and runs as-is: it finds the parts, orders them by number,
+  verifies the byte count, prints the MD5 and refuses to overwrite.
 
-## 使用边界与免责声明
+## The scripts
 
-> **请先读这一节。**
->
-> 本项目仅供**个人学习、技术研究与已获授权内容**的下载使用，**不用于商业用途**。
->
-> - 本项目**不含任何 DRM 规避 / 解密代码**，不含任何密钥生成工具，不含任何第三方平台的凭据。
->   它调用的都是各平台**公开、免登录**的接口。
-> - **音乐著作权归各自权利人所有。** 本项目不托管、不存储任何音乐文件。
-> - 使用者需自行确保符合**适用法律法规**与各平台服务条款；
->   作者不承担任何法律责任、损害或赔偿责任。
-> - 请**通过官方渠道支持艺人**（购买正版、平台离线缓存）。
-> - 本项目遇到平台明确限定版权的曲目时**会主动拒绝并如实报告**，
->   不会绕过平台的内容授权判定。
->
-> 若你是权利人并认为自己的权益受到侵害，请通过 GitHub 仓库的 Issue 或
-> 对应平台的版权联系渠道反馈。
+| Script | Purpose |
+|---|---|
+| `env_check.py` | Stage 0: identify the runtime, the tools and the network |
+| `probe.py` | Cross-source candidate lookup, downloads nothing |
+| `netease.py` | NetEase MP3 / FLAC with a three-step fallback chain |
+| `qq.py` | QQ Music, free tracks only |
+| `bilibili.py` | Bilibili DASH audio (`--audio`) or muxed MP4 (`--video`), `--page` for multi-P videos |
+| `youtube.py` | YouTube with a network-aware fallback chain |
+| `netcheck.py` | On-demand four-layer network diagnosis |
+| `convert_mp3.py` | Batch mp4 to mp3 |
+| `split_pack.py` | Split a large payload into delivery-sized parts + join scripts |
+| `merge_parts.py` | The zero-configuration joiner copied next to the parts |
+| `dl_common.py` | Shared library (HTTP, proxies, ffprobe, paths) |
 
-## 目录结构
-
-```
-SKILL.md                    主流程（Agent 读这个）
-references/environment.md   跨 agent / 跨 OS 部署与执行手册
-references/network.md       网络环境详解：被墙的四种表现、代理配置
-references/edge-cases.md    边界情况手册：换源决策、版本错配、GUI 兜底
-scripts/env_check.py        阶段 0 环境识别
-scripts/probe.py            跨源探测（只读不下载）
-scripts/netease.py          网易云（含三级降级链）
-scripts/qq.py               QQ 免费曲
-scripts/bilibili.py         B 站 DASH 音轨
-scripts/youtube.py          YouTube（带网络降级链）
-scripts/netcheck.py         按需网络诊断
-scripts/convert_mp3.py      mp4 → mp3 批转
-scripts/split_pack.py       大包切分卷 + Python/Windows/macOS-Linux 合并脚本
-scripts/merge_parts.py      零配置合并器（分卷旁边直接跑）
-scripts/dl_common.py        共享库（HTTP / 代理 / ffprobe / 路径）
-tests/test_media_download.py  离线回归测试（python3 -m unittest discover -s tests）
-```
-
-## 测试
+## Tests
 
 ```bash
 python3 -m unittest discover -s tests
 ```
 
-全部离线，不联网、不下载。
+Fully offline — the suite never touches the network and never downloads
+anything. CI runs it on Linux, macOS and Windows against Python 3.8, 3.11
+and 3.12.
+
+## Usage boundary and disclaimer
+
+> **Please read this section first.**
+>
+> This project is for **personal study, technical research and content you are
+> authorised to download**. It is **not for commercial use**.
+>
+> - It contains **no DRM circumvention or decryption code**, no key-generation
+>   tooling and no third-party credentials. It calls only the **public,
+>   login-free** endpoints of the platforms it supports.
+> - **Music copyright belongs to its respective rights holders.** This project
+>   hosts and stores no music files.
+> - You are responsible for complying with applicable law and each platform's
+>   terms of service; the author accepts no liability or damages.
+> - Please **support the artists through official channels** (buy the release,
+>   use the platform's offline cache).
+> - When a platform explicitly restricts a track, this project **refuses and
+>   reports it honestly**. It does not circumvent the platform's content
+>   authorisation decision.
+>
+> If you are a rights holder and believe your rights have been infringed,
+> please report it through an Issue on this repository or through the
+> platform's own copyright contact channel.
+
+## Repository layout
+
+```
+SKILL.md                    the main flow (this is what the agent reads)
+references/environment.md   cross-agent, cross-OS deployment and execution guide
+references/network.md       network behaviour: the four kinds of blocking, proxies
+references/edge-cases.md    source switching, version mismatches, GUI fallback
+scripts/env_check.py        stage 0: environment identification
+scripts/probe.py            cross-source probing (read only)
+scripts/netease.py          NetEase, with a three-step fallback chain
+scripts/qq.py               QQ Music, free tracks
+scripts/bilibili.py         Bilibili DASH audio
+scripts/youtube.py          YouTube, with a network fallback chain
+scripts/netcheck.py         on-demand network diagnosis
+scripts/convert_mp3.py      batch mp4 to mp3
+scripts/split_pack.py       split into parts + Python/Windows/macOS-Linux joiners
+scripts/merge_parts.py      the zero-configuration joiner
+scripts/dl_common.py        shared library (HTTP / proxy / ffprobe / paths)
+tests/test_media_download.py  offline regression suite
+```
 
 ## License
 
 [MIT](LICENSE)
 
-本项目不提供任何 warranty。若因使用本项目下载的内容引发纠纷，责任由使用者自行承担。
+No warranty is provided. If a dispute arises from content downloaded with this
+project, responsibility lies with the user.
